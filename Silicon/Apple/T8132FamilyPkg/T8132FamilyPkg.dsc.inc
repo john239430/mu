@@ -17,13 +17,16 @@
 
 [PcdsPatchableInModule.common]
   #
-  # Patched from the FDT at runtime. DRAM base is 0x800000000 on this family --
+  # Patched from the FDT at runtime. DRAM base is 0x10000000000 on this family:
+  # measured on a J715 (Mac16,13) 2026-11-22 from live boot_args (phys_base
+  # 0x10002780000, mem_size_actual 0x800000000) and aura's "RAM base" line.
+  # The earlier value, 0x800000000, is the T810X base and lies outside DRAM. --
   # taken from the device tree's memory node, not inherited from a sibling SoC,
   # because the base moved between generations and the two proven families
   # disagree. Each platform defines T8132_SYSTEM_MEMORY_SIZE for its own
   # configuration before including this file.
   #
-  gArmTokenSpaceGuid.PcdSystemMemoryBase|0x800000000
+  gArmTokenSpaceGuid.PcdSystemMemoryBase|0x10000000000
   gArmTokenSpaceGuid.PcdSystemMemorySize|$(T8132_SYSTEM_MEMORY_SIZE)
   gArmTokenSpaceGuid.PcdFdBaseAddress|0x0
   gArmTokenSpaceGuid.PcdFvBaseAddress|0x0
@@ -51,8 +54,10 @@
   # UNVERIFIED: these must match where m1n1 actually deposits the boot args and
   # the ADT on this family. Inside DRAM is necessary, not sufficient.
   #
-  gAppleSiliconPkgTokenSpaceGuid.PcdBootArgsPointer|0xA20000000
-  gAppleSiliconPkgTokenSpaceGuid.PcdAdtPointer|0xA20004000
+  # DRAM + 0x220000000, as T8142 (same DRAM base). The T810X-relative values
+  # 0xA20000000/0xA20004000 were below this family's DRAM.
+  gAppleSiliconPkgTokenSpaceGuid.PcdBootArgsPointer|0x10220000000
+  gAppleSiliconPkgTokenSpaceGuid.PcdAdtPointer|0x10220004000
   gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosCpuIdentifier|"T8132"
   gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosCpuModel|"Apple M4"
 
@@ -69,7 +74,7 @@
   #
   # SEC phase stack, DRAM + 12GB, matching both proven families.
   #
-  gAppleSiliconPkgTokenSpaceGuid.PcdSecPhaseStackBase|0xB00000000
+  gAppleSiliconPkgTokenSpaceGuid.PcdSecPhaseStackBase|0x10300000000
 
   gAppleSiliconPkgTokenSpaceGuid.PcdCoreCount|10|UINT32|0x00004406
   gAppleSiliconPkgTokenSpaceGuid.PcdClusterCount|2|UINT32|0x00004407

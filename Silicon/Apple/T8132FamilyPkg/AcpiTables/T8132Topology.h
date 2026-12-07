@@ -51,10 +51,10 @@
 #define T8132_CLUSTER1_EFFICIENCY    1
 //
 // The core the firmware boots on must be the MADT's first GICC entry
-// (ACPI 6.3 section 5.2.12.14). UID 0 is correct for every SoC we have
-// measured except T8142, where m1n1 comes up on a P-core. UNVERIFIED here.
+// (ACPI 6.3 section 5.2.12.14). Like T8142, T8132 comes up on a P-core:
+// measured on J715 2026-11-22, boot CPU = ADT cpu6, MPIDR_EL1 0x80010100.
 //
-#define T8132_BOOT_CPU_UID 0
+#define T8132_BOOT_CPU_UID 6
 
 //
 // Architected timer GSIVs, kept in step with T8132FamilyPkg.dsc.inc. Arbitrary:

@@ -4415,6 +4415,29 @@ AppleAcpiPlatformChecksum (
 #define APPLE_ADT_CPU_SCAN_LIMIT(CoreCount)  ((CoreCount) + 8)
 
 /**
+  MCFG describes ECAM for a PCIe root bridge. A build that publishes no PCI MMIO
+  window (T8132: PcdPciMmio32Size and PcdPciMmio64Size are 0, and the DSDT then
+  declares no PCI0) has no config space to describe, and the static table would
+  point an OS at the MdePkg default ECAM base, 0xE0000000, which is not PCIe on
+  any Apple SoC. Withhold it, like PciHostBridgeLib reports no root bridge.
+**/
+STATIC
+BOOLEAN
+AppleMcfgTableAdmitted (
+  IN CONST EFI_ACPI_DESCRIPTION_HEADER  *Table
+  )
+{
+  if ((Table->Signature == SIGNATURE_32 ('M', 'C', 'F', 'G')) &&
+      (FixedPcdGet32 (PcdPciMmio32Size) == 0) && (FixedPcdGet64 (PcdPciMmio64Size) == 0))
+  {
+    DEBUG ((DEBUG_ERROR, "AcpiPlatform: no PCI MMIO window; MCFG withheld\n"));
+    return FALSE;
+  }
+
+  return TRUE;
+}
+
+/**
   Whether the live ADT lists this core.
 
   @param[in] Id       The core, as decomposed from a GICC's MPIDR.
@@ -4749,6 +4772,7 @@ AcpiPlatformEntryPoint (
   UINT32                         FvStatus;
   UINTN                          TableSize;
   UINTN                          Size;
+  UINT32                         FamilySignature;
 
   Instance     = 0;
   CurrentTable = NULL;
@@ -4813,7 +4837,8 @@ AcpiPlatformEntryPoint (
       if (!AppleN1TableAdmitted ((EFI_ACPI_DESCRIPTION_HEADER *)CurrentTable, Size) ||
           !AppleMtpTableAdmitted ((EFI_ACPI_DESCRIPTION_HEADER *)CurrentTable, Size) ||
           !AppleG17GpuTableAdmitted ((EFI_ACPI_DESCRIPTION_HEADER *)CurrentTable, Size) ||
-          !AppleJ813DisplayTableAdmitted ((EFI_ACPI_DESCRIPTION_HEADER *)CurrentTable, Size))
+          !AppleJ813DisplayTableAdmitted ((EFI_ACPI_DESCRIPTION_HEADER *)CurrentTable, Size) ||
+          !AppleMcfgTableAdmitted ((EFI_ACPI_DESCRIPTION_HEADER *)CurrentTable))
       {
         gBS->FreePool (CurrentTable);
         CurrentTable = NULL;
@@ -5007,6 +5032,16 @@ AcpiPlatformEntryPoint (
   }
 
   //
+  // Every storage file numbers its sections from 0. Without this reset the
+  // family loop starts at the SoC file's table count and a one-table family
+  // file (MacBookAirFamilyPkg: the FADT) is never read, so boards on
+  // GenericBoardPkg -- J715 among them -- published no FACP at all.
+  //
+  Instance     = 0;
+  CurrentTable = NULL;
+  TableHandle  = 0;
+
+  //
   // Locate the firmware volume protocol
   //
   DEBUG((DEBUG_ERROR, "%a: Locating device family ACPI tables\n", __FUNCTION__));
@@ -5047,6 +5082,7 @@ AcpiPlatformEntryPoint (
       //
       // Install ACPI table
       //
+      FamilySignature = ((EFI_ACPI_DESCRIPTION_HEADER *)CurrentTable)->Signature;
       Status = AcpiTable->InstallAcpiTable (
                             AcpiTable,
                             CurrentTable,
@@ -5058,6 +5094,18 @@ AcpiPlatformEntryPoint (
       // Free memory allocated by ReadSection
       //
       gBS->FreePool (CurrentTable);
+
+      //
+      // A board that ships its own FADT (J813BoardPkg) installed it from the
+      // device file; AcpiTableDxe refuses a second one. Keep the board's.
+      //
+      if ((Status == EFI_ACCESS_DENIED) &&
+          (FamilySignature == EFI_ACPI_1_0_FIXED_ACPI_DESCRIPTION_TABLE_SIGNATURE))
+      {
+        DEBUG ((DEBUG_ERROR, "%a: board FADT already installed; skipping the family FADT\n",
+                __FUNCTION__));
+        Status = EFI_SUCCESS;
+      }
 
       if (EFI_ERROR (Status)) {
         return EFI_ABORTED;

@@ -12,7 +12,14 @@
 [Defines]
   INF_VERSION                    = 0x00010005
   BASE_NAME                      = DeviceAcpiTables
-  FILE_GUID                      = 6d2f5c8a-1b47-5c93-9f2e-3a71c4d80e15
+  #
+  # NOT free to choose: AcpiPlatformDxe reads the board tables from the FFS file
+  # named by PcdDeviceAcpiTableStorageFile, whose default is this value, as in
+  # every proven board package. Only one board package is in a given FDF.
+  # The previous 6d2f5c8a-1b47-5c93-9f2e-3a71c4d80e15 was never found (J715,
+  # 2026-11-23: "Failed to locate device specific tables, status Not Found").
+  #
+  FILE_GUID                      = 3ff4732c-9411-4e10-a10c-8b39df282e83
   MODULE_TYPE                    = USER_DEFINED
   VERSION_STRING                 = 1.0
 

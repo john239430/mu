@@ -161,6 +161,18 @@ PCI_ROOT_BRIDGE * EFIAPI PciHostBridgeGetRootBridges(UINTN *Count) {
     return NULL;
   }
 
+  //
+  // A SoC package that publishes no PCI MMIO window has no root bridge for
+  // UEFI to enumerate. T8132FamilyPkg leaves PcdPciMmio32Size and
+  // PcdPciMmio64Size at the ArmPkg default of 0, and describing a bridge anyway
+  // yields Mem [0, MAX_UINT64], which PciHostBridgeDxe rejects with
+  // "ASSERT ... Bridge->Mem.Limit < 0x0000000100000000ULL" (J715, 2026-11-22).
+  //
+  if ((FixedPcdGet32 (PcdPciMmio32Size) == 0) && (FixedPcdGet64 (PcdPciMmio64Size) == 0)) {
+    *Count = 0;
+    return NULL;
+  }
+
   *Count = 1;
   return &mRootBridge;
 }

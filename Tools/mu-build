@@ -72,10 +72,17 @@ test "$(uname -s)" = Darwin || {
     echo "error: native Mu build currently supports macOS only" >&2
     exit 1
 }
-test "$(uname -m)" = arm64 || {
-    echo "error: native Mu build requires an Apple Silicon host" >&2
-    exit 1
-}
+# Stuart names host-specific extdep folders <os>-<arch>-<bit>. Apple silicon
+# hosts are the tested backend; Intel Macs build the same firmware with an
+# x86_64 LLVM (set AURORADBG_LLVM_BIN / AURORADBG_LLD_LINK).
+case $(uname -m) in
+    arm64)  host_dir=MacOs-ARM-64; backend=native-darwin-arm64 ;;
+    x86_64) host_dir=MacOs-x86-64; backend=native-darwin-x86_64 ;;
+    *)
+        echo "error: native Mu build supports arm64 and x86_64 macOS hosts only" >&2
+        exit 1
+        ;;
+esac
 
 for submodule in MU_BASECORE Common/MU Common/TIANO Common/MU_OEM_SAMPLE \
     Silicon/ARM/TIANO Common/MU_DFCI mu_feature_debugger; do
@@ -227,7 +234,7 @@ run_logged "Updating native EDK2 BaseTools" make -C "$base_tools_work" \
 # Stuart's host-specific dependency resolver still needs a Darwin directory,
 # so point its ignored extdep cache at the C tools we just built from the
 # pinned source. The POSIX wrappers supply the Python `build` frontend.
-host_tools=$base_tools/Bin/Mu-Basetools_extdep/MacOs-ARM-64
+host_tools=$base_tools/Bin/Mu-Basetools_extdep/$host_dir
 if test -e "$host_tools" && test ! -L "$host_tools"; then
     echo "error: refusing to replace non-symlink native BaseTools directory: $host_tools" >&2
     exit 1
@@ -334,7 +341,7 @@ manifest=$artifact_dir/manifest.json
 echo "READY_TO_TEST $config_slug"
 echo "device=$device"
 echo "source=$commit"
-echo "backend=native-darwin-arm64"
+echo "backend=$backend"
 echo "log=$native_log"
 echo "fd=$artifact"
 echo "sha256=$(shasum -a 256 "$artifact" | awk '{print $1}')"

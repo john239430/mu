@@ -8,7 +8,14 @@
 [Defines]
   INF_VERSION                    = 0x00010005
   BASE_NAME                      = CPUAcpiTables
-  FILE_GUID                      = a8fe7a72-1b63-570e-90db-273f28d08ff5
+  #
+  # This FILE_GUID is NOT free to choose: AcpiPlatformDxe finds the SoC tables
+  # by the FFS GUID in gAppleSiliconPkgTokenSpaceGuid.PcdSocAcpiTableStorageFile,
+  # whose AppleSiliconPkg.dec default is this value (see T8142FamilyPkg's note).
+  # The generated a8fe7a72-1b63-570e-90db-273f28d08ff5 was never found: on J715
+  # 2026-11-23 AcpiPlatform stopped at "Failed to locate ... tables, Not Found".
+  #
+  FILE_GUID                      = d1430d86-24a4-4c2f-8f22-d24376e2e888
   MODULE_TYPE                    = USER_DEFINED
   VERSION_STRING                 = 1.0
 

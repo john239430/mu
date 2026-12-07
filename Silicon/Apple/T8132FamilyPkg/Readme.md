@@ -15,7 +15,7 @@ what the device tree states.
 
 | | |
 |---|---|
-| DRAM base | `0x800000000` |
+| DRAM base | `0x10000000000` (measured on J715) |
 | UART0 | `0x3AD200000` |
 | Interrupt controller | `0x381000000` (apple,t8132-aic3) |
 | MMIO windows | 1 |

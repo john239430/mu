@@ -37,13 +37,15 @@ whose absence would otherwise be re-fetched forever.
 from __future__ import annotations
 
 import json
+import platform
 import re
 import shutil
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-HOST = "MacOs-ARM-64"
+# Same folder Tools/mu-build links BaseTools into: <os>-<arch>-<bit>.
+HOST = "MacOs-x86-64" if platform.machine() == "x86_64" else "MacOs-ARM-64"
 
 # extdep name -> host binary to link in, or None for "empty is correct"
 NATIVE = {

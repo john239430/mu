@@ -69,7 +69,9 @@ EFI_ACPI_6_4_FIXED_ACPI_DESCRIPTION_TABLE Fadt = {
     0, //CENTURY (UINT8)
     0, //IAPC_BOOT_ARCH (Intel boot flags) (UINT16)
     0, //Reserved1 (UINT8)
-    ((EFI_ACPI_6_4_HW_REDUCED_ACPI) | (EFI_ACPI_6_4_LOW_POWER_S0_IDLE_CAPABLE) | (EFI_ACPI_6_3_PWR_BUTTON)), //ACPI feature flags (currently HW reduced, S0ix capable, power button as control) (UINT32)
+    ((EFI_ACPI_6_4_HW_REDUCED_ACPI) | (EFI_ACPI_6_3_PWR_BUTTON)), //ACPI feature flags: HW reduced, power button as control (UINT32).
+    // Not LOW_POWER_S0_IDLE_CAPABLE: the GenericBoardPkg DSDT has no _LPI methods, the reason
+    // J813BoardPkg's FADT (the only one Windows has booted with) leaves it clear too.
     NULL_GAS, //Reset register (TODO: do we want to put the Apple watchdog timer register here?) (EFI_ACPI_6_4_GENERIC_ADDRESS_STRUCTURE)
     0, //Reset value (UINT8)
     ((EFI_ACPI_6_4_ARM_PSCI_COMPLIANT)), //ARM boot flags (using PSCI, NOT using HVC conduit (we trap SMCs to EL2 since EL3 not implemented, and more useful for bare metal booting))

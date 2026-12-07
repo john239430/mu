@@ -1088,9 +1088,12 @@ def copy_from_template(name, template, facts, socs):
             # FILE_GUID must be unique per module or the build silently keeps
             # only one of the two.
             import re
-            text = re.sub(r"(FILE_GUID\s*=\s*)[0-9a-fA-F-]{36}",
-                          lambda m: m.group(1) + guid(pkg, path.parent.name),
-                          text)
+            # Except CPUAcpiTables.inf: AcpiPlatformDxe looks its FFS file up by
+            # PcdSocAcpiTableStorageFile, so it keeps the template's fixed GUID.
+            if path.name != "CPUAcpiTables.inf":
+                text = re.sub(r"(FILE_GUID\s*=\s*)[0-9a-fA-F-]{36}",
+                              lambda m: m.group(1) + guid(pkg, path.parent.name),
+                              text)
         path.write_text(text, encoding="utf-8")
 
     # The window list is the one part of the memory-init library that is data.

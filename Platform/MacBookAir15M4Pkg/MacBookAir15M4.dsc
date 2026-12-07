@@ -17,7 +17,7 @@
 ################################################################################
 
 [Defines]
-  DEFINE T8132_SYSTEM_MEMORY_SIZE = 0x200000000
+  DEFINE T8132_SYSTEM_MEMORY_SIZE = 0x800000000  # 32 GB J715 (boot_args mem_size_actual)
   PLATFORM_NAME                  = MacBookAir15M4
   DEFINE NTASI_ENABLE_WIRELESS_DART_HANDOFF = 0
   DEFINE NTASI_ENABLE_XHC2 = 1

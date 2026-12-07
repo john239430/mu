@@ -38,12 +38,31 @@
 
 //
 // Core system MMIO: PMGR, AIC, watchdog, GPIO, UART, DARTs, and every other
-// peripheral the device tree places. 1 window(s).
+// peripheral the device tree places. 5 window(s).
 //
-#define APPLE_CORE_SYSTEM_MMIO_RANGE_COUNT 1
+// J715 (Mac16,13) correction, 2026-11-22: the windows below are the 1 GB
+// blocks holding every /arm-io `reg` in the live ADT that iBoot handed to aura
+// (runs/j715-adt-mmio.json), coalesced. The generated single window missed
+// pmgr and ANS (0x200000000), DCP/display (0x300000000), the USB DARTs
+// (0x400000000) and the AIC timebase (0x580000000).
+//
+#define APPLE_CORE_SYSTEM_MMIO_RANGE_COUNT 5
 
-#define APPLE_CORE_SYSTEM_MMIO_RANGE_1_BASE 0x380000000
-#define APPLE_CORE_SYSTEM_MMIO_RANGE_1_SIZE SIZE_1GB
+#define APPLE_CORE_SYSTEM_MMIO_RANGE_1_BASE 0x200000000
+#define APPLE_CORE_SYSTEM_MMIO_RANGE_1_SIZE (SIZE_2GB + SIZE_1GB)
+#define APPLE_CORE_SYSTEM_MMIO_RANGE_2_BASE 0x300000000
+#define APPLE_CORE_SYSTEM_MMIO_RANGE_2_SIZE SIZE_1GB
+#define APPLE_CORE_SYSTEM_MMIO_RANGE_3_BASE 0x380000000
+#define APPLE_CORE_SYSTEM_MMIO_RANGE_3_SIZE (SIZE_4GB + SIZE_2GB + SIZE_1GB)
+#define APPLE_CORE_SYSTEM_MMIO_RANGE_4_BASE 0x580000000
+#define APPLE_CORE_SYSTEM_MMIO_RANGE_4_SIZE SIZE_1GB
+//
+// The internal PCIe complex (apciec0/1, apcie) at 0x1C40000000. The j715
+// build sets NTASI_SOC_HAS_PCIE = 0, so nothing enumerates it yet; mapping
+// the window costs nothing and stops a stray access from faulting.
+//
+#define APPLE_CORE_SYSTEM_MMIO_RANGE_5_BASE 0x1C40000000
+#define APPLE_CORE_SYSTEM_MMIO_RANGE_5_SIZE SIZE_2GB
 //
 // PCIe. 0 window(s).
 //

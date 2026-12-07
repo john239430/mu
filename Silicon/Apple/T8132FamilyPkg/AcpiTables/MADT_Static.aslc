@@ -77,13 +77,21 @@ MULTIPLE_APIC_DESCRIPTION_TABLE  Madt = {
     //     GicBase, GicVBase, GicHBase, GsivId, GicRBase, Efficiency, SpeOvflIrq)
     //
     // The bootstrap processor's GICC must come first (ACPI 6.3 5.2.12.14).
-    // UNVERIFIED which core that is on this family -- see T8132_BOOT_CPU_UID.
+    // Measured on J715 (Mac16,13) 2026-11-22: aura and Mu run on ADT cpu6,
+    // MPIDR_EL1 0x80010100 -- P-core 0, GET_MPIDR(0, 1, 1, 0), UID 6 -- as on
+    // T8142. Only the order changes; every UID stays bound to its own core, so
+    // PPTT and the DSDT _UIDs are untouched.
     //
     // The table is sized to the die. AcpiPlatformDxe removes entries for cores
     // the live ADT does not report before installing it, because leaving a
     // phantom core enabled makes Windows issue PSCI CPU_ON for it and answer
     // the failure with SYSTEM_RESET.
     //
+    // ---- Bootstrap CPU: must be first ----
+    EFI_ACPI_6_3_GICC_STRUCTURE_INIT( // cluster 1 P-core 0 == ADT cpu6, the core firmware runs on
+        6, 6, GET_MPIDR(0, 1, 1, 0), EFI_ACPI_6_3_GIC_ENABLED,
+        T8132_PMU_IRQ_UNKNOWN, 0, 0, 0, 25, 0 /* GicRBase */, 1, 0),
+
     EFI_ACPI_6_3_GICC_STRUCTURE_INIT( // cluster 0 E-core 0
         0, 0, GET_MPIDR(0, 0, 0, 0), EFI_ACPI_6_3_GIC_ENABLED,
         T8132_PMU_IRQ_UNKNOWN, 0, 0, 0, 25, 0 /* GicRBase */, 0, 0),
@@ -103,9 +111,7 @@ MULTIPLE_APIC_DESCRIPTION_TABLE  Madt = {
     EFI_ACPI_6_3_GICC_STRUCTURE_INIT( // cluster 0 E-core 5
         5, 5, GET_MPIDR(0, 0, 0, 5), EFI_ACPI_6_3_GIC_ENABLED,
         T8132_PMU_IRQ_UNKNOWN, 0, 0, 0, 25, 0 /* GicRBase */, 0, 0),
-    EFI_ACPI_6_3_GICC_STRUCTURE_INIT( // cluster 1 P-core 0
-        6, 6, GET_MPIDR(0, 1, 1, 0), EFI_ACPI_6_3_GIC_ENABLED,
-        T8132_PMU_IRQ_UNKNOWN, 0, 0, 0, 25, 0 /* GicRBase */, 1, 0),
+    // P-core 0 is not repeated here; it is the bootstrap entry at the top.
     EFI_ACPI_6_3_GICC_STRUCTURE_INIT( // cluster 1 P-core 1
         7, 7, GET_MPIDR(0, 1, 1, 1), EFI_ACPI_6_3_GIC_ENABLED,
         T8132_PMU_IRQ_UNKNOWN, 0, 0, 0, 25, 0 /* GicRBase */, 1, 0),
