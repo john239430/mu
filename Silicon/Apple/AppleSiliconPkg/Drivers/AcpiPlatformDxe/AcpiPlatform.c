@@ -529,6 +529,26 @@ Exit:
 #define NTASI_GPU_SGX_BASE   0x404000000ULL
 #define NTASI_GPU_SGX_SIZE   0x1000000ULL
 
+#if NTASI_GPU_ADT_AURA_REMAP
+//
+// This platform (J715/T8132) runs Mu as a guest under aura, an EL2
+// hypervisor that installs an MMIO trap relocating T8132's REAL SGX/gfx-asc
+// register windows into the fixed addresses above
+// (src/aura/src/hv/windows/hv_gpu.c -- T8132_GPU_SGX_REAL/T8132_GPU_ASC_REAL;
+// these two constants must stay in sync with that file). The live ADT read
+// below therefore still reports T8132's REAL physical addresses -- AppleDTLib
+// reads the unmodified Apple ADT, not something aura rewrites -- which
+// legitimately differ from the published/fixed addresses by this exact,
+// known offset. Measured live on this machine (runs/j715-adt-mmio.json):
+//   /arm-io/sgx      reg[0] 0x300000000/+0x4000000   reg[1] 0x300d00000/+0x180000
+//   /arm-io/gfx-asc  reg[0] 0x302600000/+0x88000
+//
+#define NTASI_GPU_ADT_T8132_SGX_REAL  0x300000000ULL
+#define NTASI_GPU_ADT_T8132_ASC_REAL  0x302600000ULL
+#define NTASI_GPU_ADT_SGX_DELTA  (NTASI_GPU_SGX_BASE - NTASI_GPU_ADT_T8132_SGX_REAL)
+#define NTASI_GPU_ADT_ASC_DELTA  (NTASI_GPU_ASC_BASE - NTASI_GPU_ADT_T8132_ASC_REAL)
+#endif
+
 //
 // Sizes the driver pins for resources 5-7 (ERR_SIZE otherwise), and the 16 KiB
 // alignment it requires of resources 2-7 (ERR_ALIGN otherwise).
@@ -1339,6 +1359,18 @@ NtasiGpuMmioWindowsAgreeWithAdt (
     SgxSize1
     ));
 
+#if NTASI_GPU_ADT_AURA_REMAP
+  //
+  // aura's hv_gpu.c forwards guest accesses in the published window to this
+  // REAL base, so translate the ADT's reported base by the known, fixed
+  // delta before checking containment -- the two address spaces were never
+  // meant to be compared directly (see NTASI_GPU_ADT_AURA_REMAP above). The
+  // raw, untranslated values are already in the DEBUG line above.
+  //
+  AscBase  += NTASI_GPU_ADT_ASC_DELTA;
+  SgxBase1 += NTASI_GPU_ADT_SGX_DELTA;
+#endif
+
   if (!NtasiRangeWithinWindow (
          NTASI_GPU_ASC_BASE,
          NTASI_GPU_ASC_SIZE,
@@ -1358,6 +1390,39 @@ NtasiGpuMmioWindowsAgreeWithAdt (
     return FALSE;
   }
 
+#if NTASI_GPU_ADT_AURA_REMAP
+  //
+  // T8132's /arm-io/sgx reg[0] is a 64 MiB SoC-level reservation (measured
+  // live, see above) -- 4x the driver's 16 MiB _CRS window, and nothing like
+  // the small reg[0] the native case below assumes. What the driver actually
+  // reaches through SGX is reg[1] (which abuts the PMGR page at
+  // SgxBase + 0xE80000, exactly as the native comment above describes) plus
+  // offsets the driver computes from the published base directly; reg[1] is
+  // still containment-checked below. For reg[0], the real safety property
+  // this function exists to prove -- "is this the board hv_gpu.c was written
+  // against, not some other chip's SGX" -- is an identity check, not a size
+  // containment: a 64 MiB real window cannot be translated into a 16 MiB
+  // published one on ANY chip, so a containment check here would reject
+  // every T8132 rather than only a wrong-chip one.
+  //
+  if (SgxBase0 != NTASI_GPU_ADT_T8132_SGX_REAL) {
+    DEBUG ((
+      DEBUG_ERROR,
+      "AppleAgxGpu: live ADT sgx reg[0] base 0x%lx != T8132's known real SGX base 0x%lx; "
+      "NTAS0023 withheld\n",
+      SgxBase0,
+      NTASI_GPU_ADT_T8132_SGX_REAL
+      ));
+    return FALSE;
+  }
+
+  if (!NtasiRangeWithinWindow (
+         SgxBase1,
+         SgxSize1,
+         NTASI_GPU_SGX_BASE,
+         NTASI_GPU_SGX_BASE + NTASI_GPU_SGX_SIZE
+         ))
+#else
   if (!NtasiRangeWithinWindow (
          SgxBase0,
          SgxSize0,
@@ -1370,6 +1435,7 @@ NtasiGpuMmioWindowsAgreeWithAdt (
          NTASI_GPU_SGX_BASE,
          NTASI_GPU_SGX_BASE + NTASI_GPU_SGX_SIZE
          ))
+#endif
   {
     DEBUG ((
       DEBUG_ERROR,
@@ -4427,6 +4493,18 @@ AppleMcfgTableAdmitted (
   IN CONST EFI_ACPI_DESCRIPTION_HEADER  *Table
   )
 {
+ #if defined (NTASI_ENABLE_VNVME) && NTASI_ENABLE_VNVME
+  //
+  // J715 with aura's synthetic NVMe controller (src/aura hv_vnvme.c): this MCFG names aura's trapped ECAM
+  // (PcdPciExpressBaseAddress, bus 0) and GenericBoardPkg's DSDT declares the matching PCI0. The MMIO-size
+  // PCDs stay 0 on purpose -- so UEFI's own PCI stack finds no root bridge and leaves the controller to
+  // Windows -- which made the rule below withhold the table (session 93: no ECAM access at all, 0x7B).
+  //
+  if (Table->Signature == SIGNATURE_32 ('M', 'C', 'F', 'G')) {
+    return TRUE;
+  }
+
+ #endif
   if ((Table->Signature == SIGNATURE_32 ('M', 'C', 'F', 'G')) &&
       (FixedPcdGet32 (PcdPciMmio32Size) == 0) && (FixedPcdGet64 (PcdPciMmio64Size) == 0))
   {
@@ -4536,6 +4614,72 @@ AppleAcpiTrimMadtToAdt (
   
 //   return EFI_UNSUPPORTED;
 // }
+
+//
+// The generic board DSDT (J715) publishes XHC1, the left-rear Type-C port, only when aura
+// handed that port to the guest: its ADT marker aura,windows-usb-port2 = 1 sets \_SB.AUP2.
+//
+STATIC
+EFI_STATUS
+AppleApplyUsbPort2Policy (
+  IN OUT EFI_ACPI_COMMON_HEADER  **Table
+  )
+{
+  EFI_ACPI_DESCRIPTION_HEADER  *Header = (EFI_ACPI_DESCRIPTION_HEADER *)*Table;
+  EFI_ACPI_DESCRIPTION_HEADER  *Updated = NULL;
+  AML_ROOT_NODE_HANDLE          Root = NULL;
+  AML_NODE_HANDLE               Policy = NULL;
+  CONST VOID                   *Property;
+  size_t                        Length;
+  UINT32                        HandedOver;
+  EFI_STATUS                    Status;
+
+  if ((Header->Signature != SIGNATURE_32 ('D', 'S', 'D', 'T')) ||
+      (CompareMem (&Header->OemTableId, "GENBOARD", 8) != 0))
+  {
+    return EFI_SUCCESS;
+  }
+
+  Property = dt_get_prop ("/chosen", "aura,windows-usb-port2", &Length);
+  if ((Property == NULL) || (Length != sizeof (HandedOver))) {
+    return EFI_SUCCESS;
+  }
+  CopyMem (&HandedOver, Property, sizeof (HandedOver));
+  if (HandedOver != 1) {
+    return EFI_SUCCESS;
+  }
+
+  Status = AmlParseDefinitionBlock (Header, &Root);
+  if (EFI_ERROR (Status)) {
+    goto Done;
+  }
+  Status = AmlFindNode (Root, "\\_SB.AUP2", &Policy);
+  if (EFI_ERROR (Status) || (Policy == NULL)) {
+    // This DSDT was built without XHC1 (NTASI_ENABLE_USB_PORT2 = 0): nothing to publish.
+    Status = EFI_SUCCESS;
+    goto Done;
+  }
+  Status = AmlNameOpUpdateInteger ((AML_OBJECT_NODE_HANDLE)Policy, 1);
+  if (EFI_ERROR (Status)) {
+    goto Done;
+  }
+  Status = AmlSerializeDefinitionBlock (Root, &Updated);
+  if (!EFI_ERROR (Status)) {
+    gBS->FreePool (*Table);
+    *Table = (EFI_ACPI_COMMON_HEADER *)Updated;
+    Updated = NULL;
+    DEBUG ((DEBUG_INIT | DEBUG_INFO, "Aura USB: left-rear port handed over; XHC1 published\n"));
+  }
+
+Done:
+  if (Updated != NULL) {
+    gBS->FreePool (Updated);
+  }
+  if (Root != NULL) {
+    AmlDeleteTree (Root);
+  }
+  return Status;
+}
 
 STATIC
 EFI_STATUS
@@ -4850,6 +4994,11 @@ AcpiPlatformEntryPoint (
         DEBUG ((DEBUG_ERROR, "Aura USB: policy rejected; DSDT publication aborted: %r\n", Status));
         gBS->FreePool (CurrentTable);
         return EFI_ABORTED;
+      }
+      Status = AppleApplyUsbPort2Policy (&CurrentTable);
+      if (EFI_ERROR (Status)) {
+        // XHC1 stays withheld (AUP2 0); the rest of the DSDT is still published.
+        DEBUG ((DEBUG_ERROR, "Aura USB: left-rear port policy failed (%r); XHC1 withheld\n", Status));
       }
       TableSize = ((EFI_ACPI_DESCRIPTION_HEADER *)CurrentTable)->Length;
 

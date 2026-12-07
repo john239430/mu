@@ -15,8 +15,12 @@
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PcdLib.h>
 #include <Library/UefiBootServicesTableLib.h>
+#include <Library/UefiRuntimeServicesTableLib.h>
+#include <Guid/EventGroup.h>
 #include <Library/UefiLib.h>
 #include <Library/AppleDTLib.h>
+#include <Library/HobLib.h>
+#include <Agx16Carveout.h>
 
 #include <Protocol/GraphicsOutput.h>
 #include <Protocol/EdidActive.h>
@@ -528,6 +532,76 @@ STATIC VOID SimpleFbBuildEdid(
   mEdid[127] = (UINT8)(0x100 - Checksum);
 }
 
+//
+// The framebuffer the GOP hands the OS, published for Windows drivers as the volatile UEFI variable
+// AuraFramebuffer (runtime access). aura allocates the guest's BGRA shadow framebuffer anew at each
+// boot, so its address moves (0x100195d8000, 0x10019474000, 0x100176f8000 and 0x10019094000 in four
+// J715 sessions); agx16dod.sys reads it here instead of trusting a fixed address, which in session
+// 45 pointed at memory the hypervisor no longer mapped.
+//
+typedef struct {
+  UINT64  Base;   // physical address
+  UINT32  Width;  // pixels
+  UINT32  Height; // lines
+  UINT32  Stride; // bytes per line
+  UINT32  Format; // 0: 32-bit B8G8R8X8, 1: X2R10G10B10
+} AURA_FRAMEBUFFER_INFO;
+
+STATIC EFI_GUID  mAuraVendorGuid = { 0x9a5f2c1e, 0x4b7d, 0x4e3a, { 0x8f, 0x61, 0x2d, 0x0c, 0x5b, 0x93, 0xa1, 0x47 } };
+
+STATIC
+VOID
+EFIAPI
+PublishFramebuffer (
+  IN EFI_EVENT  Event,
+  IN VOID       *Context
+  )
+{
+  AURA_FRAMEBUFFER_INFO  Fb;
+  EFI_STATUS             Status;
+
+  Fb.Base   = mDisplay.Mode->FrameBufferBase;
+  Fb.Width  = mDisplay.Mode->Info->HorizontalResolution;
+  Fb.Height = mDisplay.Mode->Info->VerticalResolution;
+  Fb.Stride = mDisplay.Mode->Info->PixelsPerScanLine * FB_BYTES_PER_PIXEL;
+  Fb.Format = (mDisplay.Mode->Info->PixelFormat == PixelBitMask) ? 1 : 0;
+  Status    = gRT->SetVariable (
+                     L"AuraFramebuffer",
+                     &mAuraVendorGuid,
+                     EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS,
+                     sizeof (Fb),
+                     &Fb
+                     );
+  DEBUG ((DEBUG_INFO, "SimpleFbDxe: AuraFramebuffer 0x%lx %ux%u stride %u format %u: %r\n",
+          Fb.Base, Fb.Width, Fb.Height, Fb.Stride, Fb.Format, Status));
+
+  //
+  // The agx16 GPU carve-out (Agx16Carveout.h), when MemoryInitPeiLib reserved it: AgxGpuCarveout.
+  //
+  {
+    STATIC CONST EFI_GUID  Agx16CarveoutHobGuid = AGX16_CARVEOUT_HOB_GUID;
+    VOID                   *Hob;
+    AGX16_CARVEOUT_INFO    Carveout;
+
+    Hob = GetFirstGuidHob (&Agx16CarveoutHobGuid);
+    if ((Hob != NULL) && (GET_GUID_HOB_DATA_SIZE (Hob) >= sizeof (Carveout))) {
+      CopyMem (&Carveout, GET_GUID_HOB_DATA (Hob), sizeof (Carveout));
+      Status = gRT->SetVariable (
+                      L"AgxGpuCarveout",
+                      &mAuraVendorGuid,
+                      EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS,
+                      sizeof (Carveout),
+                      &Carveout
+                      );
+      DEBUG ((DEBUG_INFO, "SimpleFbDxe: AgxGpuCarveout 0x%lx (0x%lx bytes): %r\n",
+              Carveout.Base, Carveout.Size, Status));
+    } else {
+      DEBUG ((DEBUG_INFO, "SimpleFbDxe: no agx16 GPU carve-out\n"));
+    }
+  }
+  gBS->CloseEvent (Event);
+}
+
 EFI_STATUS
 EFIAPI
 SimpleFbDxeInitialize(
@@ -672,6 +746,12 @@ SimpleFbDxeInitialize(
       &gEfiEdidActiveProtocolGuid, &mEdidActive, NULL);
 
   ASSERT_EFI_ERROR(Status);
+
+  {
+    EFI_EVENT  ReadyToBoot;
+    gBS->CreateEventEx (EVT_NOTIFY_SIGNAL, TPL_CALLBACK, PublishFramebuffer, NULL,
+                        &gEfiEventReadyToBootGuid, &ReadyToBoot);
+  }
 
   return Status;
 }

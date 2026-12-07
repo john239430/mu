@@ -21,6 +21,9 @@
   gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosECoreMaxFreqMhz
   gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosPCoreMaxFreqMhz
   gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosBootFreqMhz
+  gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosSystemModel
+  gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosSystemModelNumber
+  gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosSystemSku
   
 [Packages]
   ArmPkg/ArmPkg.dec

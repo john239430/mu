@@ -21,6 +21,11 @@
   PLATFORM_NAME                  = MacBookAir15M4
   DEFINE NTASI_ENABLE_WIRELESS_DART_HANDOFF = 0
   DEFINE NTASI_ENABLE_XHC2 = 1
+  DEFINE NTASI_ENABLE_USB_PORT2 = 1  # the left-rear Type-C port as XHC1 when aura hands it over (usb policy j715-port2-host)
+  DEFINE NTASI_ENABLE_AURA_KBD = 1  # emulated USB keyboard (aura reads the built-in kbd over MTP)
+  DEFINE NTASI_ENABLE_VNVME = 0  # aura's NVMe controller for the internal SSD (Tools/mu-build j715 --with vnvme)
+  DEFINE NTASI_ENABLE_AURA_BATTERY = 1  # BAT0/ADP1/GED0 on aura's SMC battery page (hv_battery.c)
+  DEFINE NTASI_ENABLE_AURA_WLAN = 1  # WLAN/BTH0 for the BCM4388 module aura brings up (hv_wlan.c)
   # The PIPE switch is a firmware capability, selected per build.
   # With xhc2 on the switch finishes port 2; with it off, phase 1 finishes only
   # the left boot-volume port 1. PlatformBuild.py supplies the value.
@@ -40,6 +45,13 @@
   # supplies the value and AcpiPlatform.c rejects anything else
   # at compile time.
   DEFINE NTASI_GPU_ACPI_HID = 23
+  # T8132 always runs Mu under aura's EL2 hypervisor, which relocates the
+  # real SGX/gfx-asc MMIO windows to the fixed addresses AppleAgxGpu expects
+  # (src/aura/src/hv/windows/hv_gpu.c). Unlike the flags above, this is not an
+  # independently selectable feature -- there is no bare-metal J715 Mu boot --
+  # so it is a permanent 1 for this platform, not threaded through
+  # Platform/Features.py. See NTASI_GPU_ADT_AURA_REMAP in AcpiPlatform.c.
+  DEFINE NTASI_GPU_ADT_AURA_REMAP = 1
   DEFINE NTASI_ANS_DXE_BRINGUP = FALSE
   DEFINE NTASI_ANS_PUBLISH_BLOCK_IO = FALSE
   DEFINE NTASI_ANS_PRESERVE_FOR_OS = FALSE
@@ -82,7 +94,11 @@
   # GSIV, touches no CSRT byte, and cannot collide with SMCG's exclusive claim
   # on the SMC ASC and SRAM windows. See NtasiInstallBatteryTable() in
   # AcpiPlatform.c.
-  DEFINE NTASI_ENABLE_BATTERY_PUBLICATION = 1
+  # Disabled 2026-11-23: AppleSmcBattery binds the SMC ASC/SRAM windows this
+  # publishes and talks to the SMC as WinPE starts its GUI (~60s). On J715 that
+  # path faults aura (whole-Air reboot) and perturbs the shared Type-C port that
+  # carries the proxy cable. Off until the SMC handoff is handled.
+  DEFINE NTASI_ENABLE_BATTERY_PUBLICATION = 0
   # Display interrupts: add the five AIC lines the DCP path needs -- the ASC
   # mailbox quad 932-935 and the shared DART fault line 911 -- to the dynamic
   # NTAS0070 _CRS. OFF by default, and off means preprocessor-excluded, so a build
@@ -134,8 +150,8 @@
 
 [BuildOptions.common]
   GCC:*_*_AARCH64_CC_FLAGS = -DSILICON_PLATFORM=8132
-  *_*_*_CC_FLAGS = -D DISABLE_NEW_DEPRECATED_INTERFACES -D HAS_MEMCPY_INTRINSICS -DNTASI_T6020_J715_HOMOGENEOUS_EFFICIENCY=$(NTASI_T6020_J715_HOMOGENEOUS_EFFICIENCY) -DNTASI_ENABLE_WIRELESS_DART_HANDOFF=$(NTASI_ENABLE_WIRELESS_DART_HANDOFF) -DNTASI_GPU_RESOURCE_PROFILE=$(NTASI_GPU_RESOURCE_PROFILE) -DNTASI_ENABLE_GPU_ACPI_PUBLICATION=$(NTASI_ENABLE_GPU_ACPI_PUBLICATION) -DNTASI_GPU_ACPI_HID=$(NTASI_GPU_ACPI_HID) -DNTASI_ENABLE_MCA_PUBLICATION=$(NTASI_ENABLE_MCA_PUBLICATION) -DNTASI_ENABLE_AOP_PUBLICATION=$(NTASI_ENABLE_AOP_PUBLICATION) -DNTASI_ENABLE_ISP_PUBLICATION=$(NTASI_ENABLE_ISP_PUBLICATION) -DNTASI_ENABLE_BATTERY_PUBLICATION=$(NTASI_ENABLE_BATTERY_PUBLICATION) -DNTASI_ENABLE_DISPLAY_ACPI_PUBLICATION=$(NTASI_ENABLE_DISPLAY_ACPI_PUBLICATION) -DNTASI_ENABLE_DISPLAY_INTERRUPTS=$(NTASI_ENABLE_DISPLAY_INTERRUPTS) -DNTASI_DEPLOY_EVIDENCE_ECHO=$(NTASI_DEPLOY_EVIDENCE_ECHO)
-  *_*_*_ASLPP_FLAGS = -DNTASI_SOC_HAS_PCIE=$(NTASI_SOC_HAS_PCIE) -DNTASI_ENABLE_XHC2=$(NTASI_ENABLE_XHC2) -DNTASI_ENABLE_DISPLAY_INTERRUPTS=$(NTASI_ENABLE_DISPLAY_INTERRUPTS)
+  *_*_*_CC_FLAGS = -D DISABLE_NEW_DEPRECATED_INTERFACES -D HAS_MEMCPY_INTRINSICS -DNTASI_T6020_J715_HOMOGENEOUS_EFFICIENCY=$(NTASI_T6020_J715_HOMOGENEOUS_EFFICIENCY) -DNTASI_ENABLE_WIRELESS_DART_HANDOFF=$(NTASI_ENABLE_WIRELESS_DART_HANDOFF) -DNTASI_GPU_RESOURCE_PROFILE=$(NTASI_GPU_RESOURCE_PROFILE) -DNTASI_ENABLE_GPU_ACPI_PUBLICATION=$(NTASI_ENABLE_GPU_ACPI_PUBLICATION) -DNTASI_GPU_ACPI_HID=$(NTASI_GPU_ACPI_HID) -DNTASI_GPU_ADT_AURA_REMAP=$(NTASI_GPU_ADT_AURA_REMAP) -DNTASI_ENABLE_MCA_PUBLICATION=$(NTASI_ENABLE_MCA_PUBLICATION) -DNTASI_ENABLE_AOP_PUBLICATION=$(NTASI_ENABLE_AOP_PUBLICATION) -DNTASI_ENABLE_ISP_PUBLICATION=$(NTASI_ENABLE_ISP_PUBLICATION) -DNTASI_ENABLE_BATTERY_PUBLICATION=$(NTASI_ENABLE_BATTERY_PUBLICATION) -DNTASI_ENABLE_DISPLAY_ACPI_PUBLICATION=$(NTASI_ENABLE_DISPLAY_ACPI_PUBLICATION) -DNTASI_ENABLE_DISPLAY_INTERRUPTS=$(NTASI_ENABLE_DISPLAY_INTERRUPTS) -DNTASI_DEPLOY_EVIDENCE_ECHO=$(NTASI_DEPLOY_EVIDENCE_ECHO) -DNTASI_ENABLE_VNVME=$(NTASI_ENABLE_VNVME)
+  *_*_*_ASLPP_FLAGS = -DNTASI_SOC_HAS_PCIE=$(NTASI_SOC_HAS_PCIE) -DNTASI_ENABLE_XHC2=$(NTASI_ENABLE_XHC2) -DNTASI_ENABLE_DISPLAY_INTERRUPTS=$(NTASI_ENABLE_DISPLAY_INTERRUPTS) -DNTASI_ENABLE_AURA_KBD=$(NTASI_ENABLE_AURA_KBD) -DNTASI_ENABLE_USB_PORT2=$(NTASI_ENABLE_USB_PORT2) -DNTASI_ENABLE_VNVME=$(NTASI_ENABLE_VNVME) -DNTASI_ENABLE_AURA_BATTERY=$(NTASI_ENABLE_AURA_BATTERY) -DNTASI_ENABLE_AURA_WLAN=$(NTASI_ENABLE_AURA_WLAN)
 
 
 
@@ -158,8 +174,22 @@
   # filesystem that lacks it. Set FALSE to restore stock selection.
   gAppleSiliconPkgTokenSpaceGuid.PcdForceWindowsBootManager|TRUE
   gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosSystemModel|"MacBook Air (15-inch, M4, 2025)"
-  gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosSystemModelNumber|"J715"
+  gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosSystemModelNumber|"Mac16,13"
   gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosSystemSku|"MacBook Air (15-inch, M4, 2025) (J715)"
+  #
+  # Left at 0 (Unknown) until now, which is why Windows fell back to reporting
+  # CNTFRQ_EL0 as the CPU speed: on T8132 that register happens to be ~1 GHz
+  # (see src/aura windows-level2 memory, "CNTPCT_EL0 runs at ~1 GHz"), a
+  # coincidence specific to this generation that reads as a plausible but
+  # wrong clock speed instead of an obvious "Unknown". These three come
+  # straight off a live unit's /arm-io/pmgr P-state ladders, the same source
+  # T602X's equivalents use: voltage-states5-sram's top rung is the Everest
+  # (P) cluster's ceiling, voltage-states1-sram's top rung is the Sawtooth (E)
+  # cluster's, and clpc's own cpu-low-power-frequency-max (a value the SoC's
+  # power controller names itself) is what the machine actually boots at.
+  gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosECoreMaxFreqMhz|2892
+  gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosPCoreMaxFreqMhz|4464
+  gAppleSiliconPkgTokenSpaceGuid.PcdSmbiosBootFreqMhz|2088
   #
   # Finish exactly the deferred USB3 PIPE selected by the sealed build:
   # 0x2 = left boot-volume port for phase-1 no-XHC2 isolation;
@@ -199,3 +229,25 @@
 !include T8132FamilyPkg/T8132FamilyPkg.dsc.inc
 !include AppleSiliconPkg/AppleSiliconPkg.dsc.inc
 !include AppleSiliconPkg/FrontpageDsc.inc
+
+#
+# After the includes, because the last setting wins and GenericBoardPkg.dsc.inc sets these to 0.
+# Two Type-C DWC3s (usb-drd0 left-front, usb-drd1 left-rear), two DART apertures each. aura removes
+# the proxy's (usb-drd0, dart-usb0) from the guest ADT; AppleDartIoMmuDxe and AppleUsbTypeCBringupDxe
+# skip absent nodes, so only the left-rear port (usb policy j715-port2-host) is brought up.
+#
+[PcdsFixedAtBuild.common]
+  gAppleSiliconPkgTokenSpaceGuid.PcdAppleNumDwc3Controllers|2
+  gAppleSiliconPkgTokenSpaceGuid.PcdAppleNumDwc3Darts|4
+  #
+  # aura's synthetic NVMe controller (src/aura/src/hv/windows/hv_vnvme.c): MCFG publishes its ECAM, bus 0
+  # only; GenericBoardPkg's DSDT declares the host bridge (BAR window 0xF34000000, INTA# on GSIV 990).
+  # PcdPciMmio32Size and PcdPciMmio64Size stay 0, so AppleSiliconPciHostBridgeLib still reports no root
+  # bridge and UEFI's own PCI stack never touches the controller: only Windows does.
+  #
+!if $(NTASI_ENABLE_VNVME) == 1
+  gEfiMdePkgTokenSpaceGuid.PcdPciExpressBaseAddress|0xF30000000
+  gArmTokenSpaceGuid.PcdPciBusMin|0x0
+  gArmTokenSpaceGuid.PcdPciBusMax|0x0
+  gAppleSiliconPkgTokenSpaceGuid.PcdPciBusCount|0x1
+!endif

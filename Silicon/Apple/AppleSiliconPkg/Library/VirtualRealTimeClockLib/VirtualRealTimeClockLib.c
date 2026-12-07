@@ -18,6 +18,7 @@
 
 #include <PiDxe.h>
 
+#include <Library/AppleDTLib.h>
 #include <Library/ArmGenericTimerCounterLib.h>
 #include <Library/BaseLib.h>
 #include <Library/DebugLib.h>
@@ -25,9 +26,131 @@
 #include <Library/IoLib.h>
 #include <Library/PcdLib.h>
 #include <Library/RealTimeClockLib.h>
+#include <Library/TimeBaseLib.h>
 #include <Library/TimerLib.h>
+#include <Library/UefiBootServicesTableLib.h>
+#include <Library/UefiRuntimeServicesTableLib.h>
+#include <Guid/EventGroup.h>
 
 STATIC EFI_TIME BaseTime;
+
+//
+// Wall clock from the host. aura (the hypervisor this firmware runs under) appends
+// "aura.rtc=<seconds>@<counter>" to the boot arguments' command line: the host's local wall-clock
+// time, as seconds since 1970 read as if it were UTC, and the physical counter (CNTPCT) it read at
+// the same moment. GetTime then reports that time plus the counter's progress since. Without the
+// argument the clock keeps its old uptime-only behaviour. Local time, because Windows reads the
+// RTC as local time unless told otherwise (RealTimeIsUniversal).
+//
+STATIC BOOLEAN mWallClock;
+STATIC UINT64  mWallMsAtZero; // wall-clock milliseconds when the counter read 0
+
+//
+// Windows reads the RTC once, at boot, and then keeps time with the virtual counter, which aura
+// holds back by the time the guest spends waiting in the hypervisor (disk I/O above all), so its
+// clock falls minutes behind during a boot. The base is therefore also published, as the volatile
+// variable AuraWallMsAtZero (UINT64, runtime access), for a Windows driver (agx16clk.sys) that
+// recomputes the time from it and the physical counter, which aura leaves alone.
+//
+STATIC EFI_GUID  mAuraClockGuid = { 0x9a5f2c1e, 0x4b7d, 0x4e3a, { 0x8f, 0x61, 0x2d, 0x0c, 0x5b, 0x93, 0xa1, 0x47 } };
+
+STATIC
+VOID
+EFIAPI
+PublishWallClock (
+  IN EFI_EVENT  Event,
+  IN VOID       *Context
+  )
+{
+  UINT64      Ms = mWallMsAtZero;
+  EFI_STATUS  Status;
+
+  Status = gRT->SetVariable (
+                  L"AuraWallMsAtZero",
+                  &mAuraClockGuid,
+                  EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS,
+                  sizeof (Ms),
+                  &Ms
+                  );
+  DEBUG ((DEBUG_INFO, "VirtualRealTimeClockLib: AuraWallMsAtZero=%lu: %r\n", Ms, Status));
+  gBS->CloseEvent (Event);
+}
+
+STATIC
+BOOLEAN
+ParseAuraRtc (
+  IN  CONST CHAR8  *Line,
+  IN  UINTN        Max,
+  OUT UINT64       *Seconds,
+  OUT UINT64       *Ticks
+  )
+{
+  STATIC CONST CHAR8  Key[] = "aura.rtc=";
+  UINTN               I;
+  UINTN               K;
+  UINTN               P;
+  UINTN               Digits;
+  UINT64              S;
+  UINT64              T;
+  UINT64              V;
+  CHAR8               C;
+
+  for (I = 0; I < Max && Line[I] != '\0'; I++) {
+    for (K = 0; Key[K] != '\0' && I + K < Max && Line[I + K] == Key[K]; K++) {
+    }
+
+    if (Key[K] != '\0') {
+      continue;
+    }
+
+    P = I + K;
+    S = 0;
+    for (Digits = 0; P < Max && Line[P] >= '0' && Line[P] <= '9'; P++, Digits++) {
+      S = S * 10 + (UINT64)(Line[P] - '0');
+    }
+
+    if ((Digits == 0) || (P >= Max) || (Line[P] != '@')) {
+      return FALSE;
+    }
+
+    T = 0;
+    for (P++, Digits = 0; P < Max; P++, Digits++) {
+      C = Line[P];
+      if ((C >= '0') && (C <= '9')) {
+        V = (UINT64)(C - '0');
+      } else if ((C >= 'a') && (C <= 'f')) {
+        V = (UINT64)(C - 'a' + 10);
+      } else if ((C >= 'A') && (C <= 'F')) {
+        V = (UINT64)(C - 'A' + 10);
+      } else {
+        break;
+      }
+
+      T = (T << 4) | V;
+    }
+
+    if (Digits == 0) {
+      return FALSE;
+    }
+
+    *Seconds = S;
+    *Ticks   = T;
+    return TRUE;
+  }
+
+  return FALSE;
+}
+
+STATIC
+UINT64
+CounterMs (
+  IN UINT32  Freq
+  )
+{
+  UINT64  Ticks = GetPerformanceCounter ();
+
+  return (Ticks / Freq) * 1000 + ((Ticks % Freq) * 1000) / Freq;
+}
 
 /**
 Returns the current time and date information, and the time-keeping capabilities
@@ -74,6 +197,16 @@ LibGetTime(OUT EFI_TIME *Time, OUT EFI_TIME_CAPABILITIES *Capabilities)
     Capabilities->Accuracy   = 0;
     Capabilities->Resolution = Freq;
     Capabilities->SetsToZero = FALSE;
+  }
+
+  if (mWallClock) {
+    UINT64 NowMs = mWallMsAtZero + CounterMs (Freq);
+
+    EpochToEfiTime ((UINTN)(NowMs / 1000), Time);
+    Time->Nanosecond = (UINT32)(NowMs % 1000) * 1000000;
+    Time->TimeZone   = EFI_UNSPECIFIED_TIMEZONE;
+    Time->Daylight   = 0;
+    return EFI_SUCCESS;
   }
 
   UINT64 ElapsedSeconds = GetPerformanceCounter() / Freq;
@@ -127,10 +260,22 @@ EFI_STATUS
 EFIAPI
 LibSetTime(IN EFI_TIME *Time)
 {
+  UINT32 Freq = ArmGenericTimerGetTimerFreq();
+
   //
-  // The virtual clock is read-only.
+  // Without a wall clock from the host the virtual clock is read-only. With one, a new time holds
+  // until the next boot (nothing here persists; the host supplies the time again at each boot).
   //
-  return EFI_UNSUPPORTED;
+  if (!mWallClock || (Freq == 0)) {
+    return EFI_UNSUPPORTED;
+  }
+
+  if ((Time == NULL) || !IsTimeValid (Time)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  mWallMsAtZero = (UINT64)EfiTimeToEpoch (Time) * 1000 + Time->Nanosecond / 1000000 - CounterMs (Freq);
+  return EFI_SUCCESS;
 }
 
 /**
@@ -192,8 +337,41 @@ EFI_STATUS
 EFIAPI
 LibRtcInitialize(IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
 {
+  CONST struct boot_args  *BootArgs;
+  UINTN                   Max;
+  UINT64                  Seconds;
+  UINT64                  Ticks;
+  UINT32                  Freq;
+
   BaseTime.Year  = 2019;
   BaseTime.Month = 1;
+
+  BootArgs = (CONST struct boot_args *)(UINTN)FixedPcdGet64 (PcdBootArgsPointer);
+  Freq     = ArmGenericTimerGetTimerFreq ();
+  if ((BootArgs == NULL) || (Freq == 0)) {
+    return EFI_SUCCESS;
+  }
+
+  //
+  // The command line follows devtree_size directly: offset 108 in iBoot's boot_args. The union in
+  // AppleDTLib.h's struct boot_args starts 4 bytes later, at its 8-byte alignment, so its
+  // rvN.cmdline would miss the first four characters (its later members do line up, because the
+  // real layout pads after the command line). Seen on J715: "aura.rtc=" read as ".rtc=".
+  //
+  Max = (BootArgs->revision >= 3) ? CMDLINE_LENGTH_RV3 :
+        (BootArgs->revision == 2) ? CMDLINE_LENGTH_RV2 : CMDLINE_LENGTH_RV1;
+  if (ParseAuraRtc ((CONST CHAR8 *)&BootArgs->devtree_size + sizeof (BootArgs->devtree_size), Max, &Seconds, &Ticks)) {
+    UINT64 TicksMs = (Ticks / Freq) * 1000 + ((Ticks % Freq) * 1000) / Freq;
+
+    if (Seconds * 1000 > TicksMs) {
+      EFI_EVENT  Event;
+
+      mWallMsAtZero = Seconds * 1000 - TicksMs;
+      mWallClock    = TRUE;
+      gBS->CreateEventEx (EVT_NOTIFY_SIGNAL, TPL_CALLBACK, PublishWallClock, NULL, &gEfiEventReadyToBootGuid, &Event);
+      DEBUG ((DEBUG_INFO, "VirtualRealTimeClockLib: wall clock from aura.rtc=%lu@%lx\n", Seconds, Ticks));
+    }
+  }
 
   return EFI_SUCCESS;
 }

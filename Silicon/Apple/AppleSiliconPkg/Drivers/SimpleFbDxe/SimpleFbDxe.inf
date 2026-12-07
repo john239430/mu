@@ -25,6 +25,7 @@
   ReportStatusCodeLib
   UefiLib
   UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
   UefiDriverEntryPoint
   BaseMemoryLib
   DebugLib
@@ -33,6 +34,7 @@
   FrameBufferBltLib
   PcdLib
   AppleDTLib
+  HobLib
 
 [Protocols]
   gEfiGraphicsOutputProtocolGuid ## PRODUCES
@@ -47,6 +49,7 @@
 
 [Guids]
   gEfiMdeModulePkgTokenSpaceGuid
+  gEfiEventReadyToBootGuid
 
 [Pcd]
   gAppleSiliconPkgTokenSpaceGuid.PcdBootArgsPointer

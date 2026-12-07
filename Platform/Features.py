@@ -39,6 +39,9 @@ FEATURES = {
     "aop":                ("BLD_*_NTASI_ENABLE_AOP_PUBLICATION", "flag"),
     "isp":                ("BLD_*_NTASI_ENABLE_ISP_PUBLICATION", "flag"),
     "battery":            ("BLD_*_NTASI_ENABLE_BATTERY_PUBLICATION", "flag"),
+    # aura's synthetic PCI NVMe controller in front of the internal SSD (J715, src/aura hv_vnvme.c):
+    # MCFG for its ECAM and a PNP0A08 host bridge, so Windows boots from the SSD through stornvme.
+    "vnvme":              ("BLD_*_NTASI_ENABLE_VNVME", "flag"),
 }
 
 # Shorthand that expands to several features. "media" was the only one the
@@ -298,7 +301,7 @@ DEVICES = {
     },
     "j713": {
         "platform": "MacBookAir13M4",
-        "description": "MacBook Air (13-inch, M4, 2024)",
+        "description": "MacBook Air (13-inch, M4, 2025)",
         "fd": "MACBOOKAIR13M4_EFI.fd",
         "on": (),
     },

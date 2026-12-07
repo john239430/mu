@@ -29,6 +29,7 @@
 #include <Library/AppleDTLib.h>
 
 #include <AppendedRamdisk.h>
+#include <Agx16Carveout.h>
 
 //Device memory map configuration file for UEFI (this is to help with pagetable initialization)
 #include <Library/T8132FamilyVirtualMemoryMapDefines.h>
@@ -45,6 +46,7 @@
 
 STATIC CONST EFI_GUID  mNtasiAppendedRamdiskLocationHobGuid =
   NTASI_APPENDED_RAMDISK_LOCATION_HOB_GUID;
+STATIC CONST EFI_GUID  mAgx16CarveoutHobGuid = AGX16_CARVEOUT_HOB_GUID;
 
 VOID BuildMemoryTypeInformationHob(VOID);
 
@@ -455,6 +457,29 @@ EFI_STATUS EFIAPI MemoryPeim(IN EFI_PHYSICAL_ADDRESS UefiMemoryBase, IN UINT64 U
   Status = ReserveBootHandoff (SystemMemoryTop, FdTop, UefiMemoryBase, UefiMemorySize);
   if (EFI_ERROR (Status)) {
     return Status;
+  }
+
+  //
+  // The agx16 GPU carve-out (Agx16Carveout.h): kept out of the OS's memory for agx16kmd.sys, and
+  // announced to SimpleFbDxe (which publishes it as the AgxGpuCarveout variable) by a GUID HOB.
+  //
+  if (((AGX16_CARVEOUT_BASE < UefiMemoryBase + UefiMemorySize) &&
+       (UefiMemoryBase < AGX16_CARVEOUT_BASE + AGX16_CARVEOUT_SIZE)) ||
+      !ReserveMemoryRegion (AGX16_CARVEOUT_BASE, AGX16_CARVEOUT_SIZE))
+  {
+    DEBUG ((DEBUG_WARN, "MemoryInitPeiLib: agx16 GPU carve-out 0x%lx (0x%x bytes) not reserved: not in one free RAM range\n",
+            AGX16_CARVEOUT_BASE, AGX16_CARVEOUT_SIZE));
+  } else {
+    AGX16_CARVEOUT_INFO  Carveout;
+
+    Carveout.Base = AGX16_CARVEOUT_BASE;
+    Carveout.Size = AGX16_CARVEOUT_SIZE;
+    if (BuildGuidDataHob (&mAgx16CarveoutHobGuid, &Carveout, sizeof (Carveout)) == NULL) {
+      DEBUG ((DEBUG_ERROR, "MemoryInitPeiLib: cannot publish the agx16 GPU carve-out HOB\n"));
+    } else {
+      DEBUG ((DEBUG_INFO, "MemoryInitPeiLib: reserved the agx16 GPU carve-out 0x%lx..0x%lx\n",
+              Carveout.Base, Carveout.Base + Carveout.Size));
+    }
   }
 
   // Build Memory Allocation Hob

@@ -26,6 +26,29 @@
 
 DefinitionBlock ("Cpus.aml", "SSDT", 0x02, "Apple", "T8132CPU", 0x8132) {
     Scope (\_SB) {
+    //
+    // Platform-wide _OSC (windows-boot-air): grant the OS CPPC (bit 5), CPPC v2 (bit 6) and CPPC
+    // registers in a flexible address space (bit 14) -- the _CPC registers below are SystemMemory, on
+    // aura's page (hv_cppc.c) -- and nothing else this platform does not implement. Without this
+    // object an OS may ignore every _CPC (Windows did: no request ever reached the page).
+    //
+    Method (_OSC, 4, Serialized) {
+        CreateDWordField (Arg3, 0, STS0)
+        If (LEqual (Arg0, ToUUID ("0811b06e-4a27-44f9-8d60-3cbbc22e7b48"))) {
+            If (LNotEqual (Arg1, One)) {
+                Or (STS0, 0x0A, STS0)  // unrecognized revision
+                Return (Arg3)
+            }
+            If (LGreaterEqual (Arg2, 2)) {
+                CreateDWordField (Arg3, 4, CAP0)
+                And (CAP0, 0x00004060, CAP0)
+            }
+            Return (Arg3)
+        }
+        Or (STS0, 0x06, STS0)  // unrecognized UUID
+        Return (Arg3)
+    }
+
     Device (DIE0) {
         Name (_HID, "ACPI0010")
         Name (_UID, 0)
@@ -41,6 +64,31 @@ DefinitionBlock ("Cpus.aml", "SSDT", 0x02, "Apple", "T8132CPU", 0x8132) {
                 Name (_STR, Unicode ("Apple M4 Efficiency Core 0"))
                 Name (_DDN, "Apple M4 Efficiency Core 0")
                 Method (_STA) { Return (0xF) }
+                // ACPI CPPC (windows-boot-air): performance in MHz on aura's EL2-emulated register page
+                // (hv_cppc.c); the cluster runs the lowest PMGR ladder state covering its cores' highest request.
+                Name (_CPC, Package () {
+                    23, 3,
+                    2892, 2892, 900, 900,  // highest, nominal, lowest nonlinear, lowest performance (MHz)
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // guaranteed
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C000000, 3) },  // desired
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // minimum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // maximum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // performance reduction tolerance
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // time window
+                    0,  // counter wraparound time
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C000008, 4) },  // reference counter
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C000010, 4) },  // delivered counter
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C000018, 3) },  // performance limited
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // CPPC enable
+                    0,  // autonomous selection
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // autonomous activity window
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // energy performance preference
+                    0,  // reference performance
+                    900,  // lowest frequency (MHz)
+                    2892  // nominal frequency (MHz)
+                })
+                // One clock per cluster: the hardware (aura) takes the highest request (HW_ALL).
+                Name (_PSD, Package () { Package () { 5, 0, 0, 0xFE, 6 } })
             }
 
             Device (C001) {
@@ -49,6 +97,31 @@ DefinitionBlock ("Cpus.aml", "SSDT", 0x02, "Apple", "T8132CPU", 0x8132) {
                 Name (_STR, Unicode ("Apple M4 Efficiency Core 1"))
                 Name (_DDN, "Apple M4 Efficiency Core 1")
                 Method (_STA) { Return (0xF) }
+                // ACPI CPPC (windows-boot-air): performance in MHz on aura's EL2-emulated register page
+                // (hv_cppc.c); the cluster runs the lowest PMGR ladder state covering its cores' highest request.
+                Name (_CPC, Package () {
+                    23, 3,
+                    2892, 2892, 900, 900,  // highest, nominal, lowest nonlinear, lowest performance (MHz)
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // guaranteed
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C000040, 3) },  // desired
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // minimum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // maximum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // performance reduction tolerance
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // time window
+                    0,  // counter wraparound time
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C000048, 4) },  // reference counter
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C000050, 4) },  // delivered counter
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C000058, 3) },  // performance limited
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // CPPC enable
+                    0,  // autonomous selection
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // autonomous activity window
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // energy performance preference
+                    0,  // reference performance
+                    900,  // lowest frequency (MHz)
+                    2892  // nominal frequency (MHz)
+                })
+                // One clock per cluster: the hardware (aura) takes the highest request (HW_ALL).
+                Name (_PSD, Package () { Package () { 5, 0, 0, 0xFE, 6 } })
             }
 
             Device (C002) {
@@ -57,6 +130,31 @@ DefinitionBlock ("Cpus.aml", "SSDT", 0x02, "Apple", "T8132CPU", 0x8132) {
                 Name (_STR, Unicode ("Apple M4 Efficiency Core 2"))
                 Name (_DDN, "Apple M4 Efficiency Core 2")
                 Method (_STA) { Return (0xF) }
+                // ACPI CPPC (windows-boot-air): performance in MHz on aura's EL2-emulated register page
+                // (hv_cppc.c); the cluster runs the lowest PMGR ladder state covering its cores' highest request.
+                Name (_CPC, Package () {
+                    23, 3,
+                    2892, 2892, 900, 900,  // highest, nominal, lowest nonlinear, lowest performance (MHz)
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // guaranteed
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C000080, 3) },  // desired
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // minimum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // maximum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // performance reduction tolerance
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // time window
+                    0,  // counter wraparound time
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C000088, 4) },  // reference counter
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C000090, 4) },  // delivered counter
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C000098, 3) },  // performance limited
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // CPPC enable
+                    0,  // autonomous selection
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // autonomous activity window
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // energy performance preference
+                    0,  // reference performance
+                    900,  // lowest frequency (MHz)
+                    2892  // nominal frequency (MHz)
+                })
+                // One clock per cluster: the hardware (aura) takes the highest request (HW_ALL).
+                Name (_PSD, Package () { Package () { 5, 0, 0, 0xFE, 6 } })
             }
 
             Device (C003) {
@@ -65,6 +163,31 @@ DefinitionBlock ("Cpus.aml", "SSDT", 0x02, "Apple", "T8132CPU", 0x8132) {
                 Name (_STR, Unicode ("Apple M4 Efficiency Core 3"))
                 Name (_DDN, "Apple M4 Efficiency Core 3")
                 Method (_STA) { Return (0xF) }
+                // ACPI CPPC (windows-boot-air): performance in MHz on aura's EL2-emulated register page
+                // (hv_cppc.c); the cluster runs the lowest PMGR ladder state covering its cores' highest request.
+                Name (_CPC, Package () {
+                    23, 3,
+                    2892, 2892, 900, 900,  // highest, nominal, lowest nonlinear, lowest performance (MHz)
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // guaranteed
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C0000C0, 3) },  // desired
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // minimum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // maximum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // performance reduction tolerance
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // time window
+                    0,  // counter wraparound time
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C0000C8, 4) },  // reference counter
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C0000D0, 4) },  // delivered counter
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C0000D8, 3) },  // performance limited
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // CPPC enable
+                    0,  // autonomous selection
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // autonomous activity window
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // energy performance preference
+                    0,  // reference performance
+                    900,  // lowest frequency (MHz)
+                    2892  // nominal frequency (MHz)
+                })
+                // One clock per cluster: the hardware (aura) takes the highest request (HW_ALL).
+                Name (_PSD, Package () { Package () { 5, 0, 0, 0xFE, 6 } })
             }
 
             Device (C004) {
@@ -73,6 +196,31 @@ DefinitionBlock ("Cpus.aml", "SSDT", 0x02, "Apple", "T8132CPU", 0x8132) {
                 Name (_STR, Unicode ("Apple M4 Efficiency Core 4"))
                 Name (_DDN, "Apple M4 Efficiency Core 4")
                 Method (_STA) { Return (0xF) }
+                // ACPI CPPC (windows-boot-air): performance in MHz on aura's EL2-emulated register page
+                // (hv_cppc.c); the cluster runs the lowest PMGR ladder state covering its cores' highest request.
+                Name (_CPC, Package () {
+                    23, 3,
+                    2892, 2892, 900, 900,  // highest, nominal, lowest nonlinear, lowest performance (MHz)
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // guaranteed
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C000100, 3) },  // desired
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // minimum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // maximum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // performance reduction tolerance
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // time window
+                    0,  // counter wraparound time
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C000108, 4) },  // reference counter
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C000110, 4) },  // delivered counter
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C000118, 3) },  // performance limited
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // CPPC enable
+                    0,  // autonomous selection
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // autonomous activity window
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // energy performance preference
+                    0,  // reference performance
+                    900,  // lowest frequency (MHz)
+                    2892  // nominal frequency (MHz)
+                })
+                // One clock per cluster: the hardware (aura) takes the highest request (HW_ALL).
+                Name (_PSD, Package () { Package () { 5, 0, 0, 0xFE, 6 } })
             }
 
             Device (C005) {
@@ -81,6 +229,31 @@ DefinitionBlock ("Cpus.aml", "SSDT", 0x02, "Apple", "T8132CPU", 0x8132) {
                 Name (_STR, Unicode ("Apple M4 Efficiency Core 5"))
                 Name (_DDN, "Apple M4 Efficiency Core 5")
                 Method (_STA) { Return (0xF) }
+                // ACPI CPPC (windows-boot-air): performance in MHz on aura's EL2-emulated register page
+                // (hv_cppc.c); the cluster runs the lowest PMGR ladder state covering its cores' highest request.
+                Name (_CPC, Package () {
+                    23, 3,
+                    2892, 2892, 900, 900,  // highest, nominal, lowest nonlinear, lowest performance (MHz)
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // guaranteed
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C000140, 3) },  // desired
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // minimum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // maximum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // performance reduction tolerance
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // time window
+                    0,  // counter wraparound time
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C000148, 4) },  // reference counter
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C000150, 4) },  // delivered counter
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C000158, 3) },  // performance limited
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // CPPC enable
+                    0,  // autonomous selection
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // autonomous activity window
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // energy performance preference
+                    0,  // reference performance
+                    900,  // lowest frequency (MHz)
+                    2892  // nominal frequency (MHz)
+                })
+                // One clock per cluster: the hardware (aura) takes the highest request (HW_ALL).
+                Name (_PSD, Package () { Package () { 5, 0, 0, 0xFE, 6 } })
             }
         }
 
@@ -95,6 +268,31 @@ DefinitionBlock ("Cpus.aml", "SSDT", 0x02, "Apple", "T8132CPU", 0x8132) {
                 Name (_STR, Unicode ("Apple M4 Performance Core 0"))
                 Name (_DDN, "Apple M4 Performance Core 0")
                 Method (_STA) { Return (0xF) }
+                // ACPI CPPC (windows-boot-air): performance in MHz on aura's EL2-emulated register page
+                // (hv_cppc.c); the cluster runs the lowest PMGR ladder state covering its cores' highest request.
+                Name (_CPC, Package () {
+                    23, 3,
+                    4464, 4464, 912, 912,  // highest, nominal, lowest nonlinear, lowest performance (MHz)
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // guaranteed
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C000180, 3) },  // desired
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // minimum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // maximum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // performance reduction tolerance
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // time window
+                    0,  // counter wraparound time
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C000188, 4) },  // reference counter
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C000190, 4) },  // delivered counter
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C000198, 3) },  // performance limited
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // CPPC enable
+                    0,  // autonomous selection
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // autonomous activity window
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // energy performance preference
+                    0,  // reference performance
+                    912,  // lowest frequency (MHz)
+                    4464  // nominal frequency (MHz)
+                })
+                // One clock per cluster: the hardware (aura) takes the highest request (HW_ALL).
+                Name (_PSD, Package () { Package () { 5, 0, 1, 0xFE, 4 } })
             }
 
             Device (C007) {
@@ -103,6 +301,31 @@ DefinitionBlock ("Cpus.aml", "SSDT", 0x02, "Apple", "T8132CPU", 0x8132) {
                 Name (_STR, Unicode ("Apple M4 Performance Core 1"))
                 Name (_DDN, "Apple M4 Performance Core 1")
                 Method (_STA) { Return (0xF) }
+                // ACPI CPPC (windows-boot-air): performance in MHz on aura's EL2-emulated register page
+                // (hv_cppc.c); the cluster runs the lowest PMGR ladder state covering its cores' highest request.
+                Name (_CPC, Package () {
+                    23, 3,
+                    4464, 4464, 912, 912,  // highest, nominal, lowest nonlinear, lowest performance (MHz)
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // guaranteed
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C0001C0, 3) },  // desired
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // minimum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // maximum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // performance reduction tolerance
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // time window
+                    0,  // counter wraparound time
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C0001C8, 4) },  // reference counter
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C0001D0, 4) },  // delivered counter
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C0001D8, 3) },  // performance limited
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // CPPC enable
+                    0,  // autonomous selection
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // autonomous activity window
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // energy performance preference
+                    0,  // reference performance
+                    912,  // lowest frequency (MHz)
+                    4464  // nominal frequency (MHz)
+                })
+                // One clock per cluster: the hardware (aura) takes the highest request (HW_ALL).
+                Name (_PSD, Package () { Package () { 5, 0, 1, 0xFE, 4 } })
             }
 
             Device (C008) {
@@ -111,6 +334,31 @@ DefinitionBlock ("Cpus.aml", "SSDT", 0x02, "Apple", "T8132CPU", 0x8132) {
                 Name (_STR, Unicode ("Apple M4 Performance Core 2"))
                 Name (_DDN, "Apple M4 Performance Core 2")
                 Method (_STA) { Return (0xF) }
+                // ACPI CPPC (windows-boot-air): performance in MHz on aura's EL2-emulated register page
+                // (hv_cppc.c); the cluster runs the lowest PMGR ladder state covering its cores' highest request.
+                Name (_CPC, Package () {
+                    23, 3,
+                    4464, 4464, 912, 912,  // highest, nominal, lowest nonlinear, lowest performance (MHz)
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // guaranteed
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C000200, 3) },  // desired
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // minimum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // maximum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // performance reduction tolerance
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // time window
+                    0,  // counter wraparound time
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C000208, 4) },  // reference counter
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C000210, 4) },  // delivered counter
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C000218, 3) },  // performance limited
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // CPPC enable
+                    0,  // autonomous selection
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // autonomous activity window
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // energy performance preference
+                    0,  // reference performance
+                    912,  // lowest frequency (MHz)
+                    4464  // nominal frequency (MHz)
+                })
+                // One clock per cluster: the hardware (aura) takes the highest request (HW_ALL).
+                Name (_PSD, Package () { Package () { 5, 0, 1, 0xFE, 4 } })
             }
 
             Device (C009) {
@@ -119,6 +367,31 @@ DefinitionBlock ("Cpus.aml", "SSDT", 0x02, "Apple", "T8132CPU", 0x8132) {
                 Name (_STR, Unicode ("Apple M4 Performance Core 3"))
                 Name (_DDN, "Apple M4 Performance Core 3")
                 Method (_STA) { Return (0xF) }
+                // ACPI CPPC (windows-boot-air): performance in MHz on aura's EL2-emulated register page
+                // (hv_cppc.c); the cluster runs the lowest PMGR ladder state covering its cores' highest request.
+                Name (_CPC, Package () {
+                    23, 3,
+                    4464, 4464, 912, 912,  // highest, nominal, lowest nonlinear, lowest performance (MHz)
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // guaranteed
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C000240, 3) },  // desired
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // minimum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // maximum
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // performance reduction tolerance
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // time window
+                    0,  // counter wraparound time
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C000248, 4) },  // reference counter
+                    ResourceTemplate () { Register (SystemMemory, 64, 0, 0xF2C000250, 4) },  // delivered counter
+                    ResourceTemplate () { Register (SystemMemory, 32, 0, 0xF2C000258, 3) },  // performance limited
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // CPPC enable
+                    0,  // autonomous selection
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // autonomous activity window
+                    ResourceTemplate () { Register (SystemMemory, 0, 0, 0, 0) },  // energy performance preference
+                    0,  // reference performance
+                    912,  // lowest frequency (MHz)
+                    4464  // nominal frequency (MHz)
+                })
+                // One clock per cluster: the hardware (aura) takes the highest request (HW_ALL).
+                Name (_PSD, Package () { Package () { 5, 0, 1, 0xFE, 4 } })
             }
         }
     }

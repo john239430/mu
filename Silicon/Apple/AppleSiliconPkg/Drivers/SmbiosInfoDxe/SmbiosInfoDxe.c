@@ -815,7 +815,25 @@ VOID SysInfoUpdateSmbiosType1(VOID)
 
   // Update serial number from ADT blob
   // TODO: add ADT commands
-  
+
+  //
+  // Product name = the Mac's model identifier (e.g. "Mac16,13"), as Apple's own SMBIOS did on Intel
+  // Macs; Windows shows it as the system model (Settings, msinfo32). Version "1.0" like Apple's; SKU and
+  // family from the platform's marketing strings. Placeholder PCD values keep "Not Specified".
+  //
+  CONST CHAR8 *ModelId = (CONST CHAR8 *)PcdGetPtr(PcdSmbiosSystemModelNumber);
+  CONST CHAR8 *Marketing = (CONST CHAR8 *)PcdGetPtr(PcdSmbiosSystemModel);
+  CONST CHAR8 *Sku = (CONST CHAR8 *)PcdGetPtr(PcdSmbiosSystemSku);
+  if (ModelId != NULL && ModelId[0] != '\0' && AsciiStrCmp(ModelId, "Mac??,?") != 0) {
+    mSysInfoType1Strings[1] = (CHAR8 *)ModelId;
+    mSysInfoType1Strings[2] = "1.0";
+  }
+  if (Sku != NULL && Sku[0] != '\0' && AsciiStrCmp(Sku, "Mac Placeholder (Year)") != 0) {
+    mSysInfoType1Strings[4] = (CHAR8 *)Sku;
+  }
+  if (Marketing != NULL && Marketing[0] != '\0' && AsciiStrCmp(Marketing, "Unknown Mac") != 0) {
+    mSysInfoType1Strings[5] = (CHAR8 *)Marketing;
+  }
 
   LogSmbiosData(
       (EFI_SMBIOS_TABLE_HEADER *)&mSysInfoType1, mSysInfoType1Strings, NULL);
