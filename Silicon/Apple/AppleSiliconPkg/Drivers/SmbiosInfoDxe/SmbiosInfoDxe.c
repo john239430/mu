@@ -628,8 +628,8 @@ SMBIOS_TABLE_TYPE17 mMemDevInfoType17 = {
     MemoryFormFactorRowOfChips, // FormFactor;                     ///< The
                                 // enumeration value from MEMORY_FORM_FACTOR.
     0xff,                       // DeviceSet;
-    0,                          // DeviceLocator String
-    1,                          // BankLocator String
+    1,                          // DeviceLocator String
+    2,                          // BankLocator String
     MemoryTypeLpddr4, // MemoryType;                     ///< The enumeration
                       // value from MEMORY_DEVICE_TYPE.
     {
@@ -652,17 +652,21 @@ SMBIOS_TABLE_TYPE17 mMemDevInfoType17 = {
         0, // Reserved1       :1;
     },
     4266, // Speed;
-    2,    // Manufacturer String
-    3,    // SerialNumber String
-    4,    // AssetTag String
-    5,    // PartNumber String
+    3,    // Manufacturer String
+    4,    // SerialNumber String
+    5,    // AssetTag String
+    6,    // PartNumber String
     0,    // Attributes;
     0,    // ExtendedSize;
     0,    // ConfiguredMemoryClockSpeed;
 };
 
 // Manufacturer/part number of the on-package DRAM are not discoverable from
-// firmware; report them as unknown instead of a fabricated part number.
+// firmware; report them as unknown instead of a fabricated part number. The
+// part number string names the memory generation where it is known (M4:
+// "LPDDR5X-7500"), because SMBIOS has no LPDDR5X memory type. String numbers
+// start at 1: DeviceLocator 1, BankLocator 2, Manufacturer 3, SerialNumber 4,
+// AssetTag 5, PartNumber 6 (they were off by one: Manufacturer read "Bank 0").
 CHAR8 *mMemDevInfoType17Strings[] = {"On SoC", "Bank 0", "Unknown", "Not Specified", "Not Specified", "Not Specified", NULL};
 
 /***********************************************************************
@@ -1097,8 +1101,25 @@ VOID MemDevInfoUpdateSmbiosType17(VOID)
     case 0x6020:
     case 0x6021:
     case 0x6022:
+    case 0x8122: // M3
       mMemDevInfoType17.MemoryType = MemoryTypeLpddr5;
       mMemDevInfoType17.Speed      = 6400;
+      break;
+    case 0x8132:
+      //
+      // M4: LPDDR5X-7500 on a 128-bit bus (120 GB/s). SMBIOS has no LPDDR5X
+      // memory type, so it is LPDDR5 as PC firmware reports LPDDR5X; the
+      // part number string says LPDDR5X.
+      //
+      mMemDevInfoType17.MemoryType                  = MemoryTypeLpddr5;
+      mMemDevInfoType17.Speed                       = 7500;
+      mMemDevInfoType17.ConfiguredMemoryClockSpeed  = 7500;
+      mMemDevInfoType17.TotalWidth                  = 128;
+      mMemDevInfoType17.DataWidth                   = 128;
+      mMemDevInfoType17.TypeDetail.Unknown          = 0;
+      mMemDevInfoType17.TypeDetail.Synchronous      = 1;
+      mMemDevInfoType17.TypeDetail.Unbuffered       = 1;
+      mMemDevInfoType17Strings[5]                   = "LPDDR5X-7500";
       break;
     default:
       break;
