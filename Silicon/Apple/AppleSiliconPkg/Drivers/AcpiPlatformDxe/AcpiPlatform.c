@@ -49,6 +49,10 @@
 // dependency-free arithmetic header the host test compiles verbatim.
 //
 #include <Drivers/AppleAnsPmgrDomain.h>
+
+#ifndef NTASI_ENABLE_KBL_PUBLICATION
+#define NTASI_ENABLE_KBL_PUBLICATION  0
+#endif
 #include <Drivers/NtasiMemoryMapDump.h>
 #include "AuraG17GpuDevice.h"
 #include "AuraJ813DisplayDevice.h"
@@ -4888,6 +4892,155 @@ AppleN1TableAdmitted (
   return TRUE;
 }
 
+#if NTASI_ENABLE_KBL_PUBLICATION
+/**
+  Publish KBL0 (NTAS0051), the internal keyboard backlight, for AppleKbdBacklight.
+
+  On the base M4 (J715, T8132) the backlight is channel 0 of the fixed-PWM block /arm-io/fpwm1 (child
+  kbd-backlight, default-hz 25000 = a 40000 ns period at the 24 MHz reference). AppleKbdBacklight's exact-register
+  contract: _CRS 0 = the FPWM block, 1 = its leaf power-state register (4 bytes), 2 = the leaf's parent's (4 bytes).
+  The two power registers are PMGR domains FPWM1 and SIO resolved by exact name from the live ADT, as the ANS
+  publication resolves its domains; nothing here is a numeric constant. No interrupt, no DART, no firmware, and only
+  three exact ranges are claimed (no PMGR page), so no other devnode can collide with them.
+**/
+STATIC
+EFI_STATUS
+NtasiInstallKeyboardBacklightTable (
+  IN EFI_ACPI_TABLE_PROTOCOL  *AcpiTable
+  )
+{
+  STATIC CONST CHAR8           Tag[] = "AppleKbdBacklight ACPI";
+  dt_node_t                    *PwmNode;
+  dt_node_t                    *LedNode;
+  UINT64                       PwmBase;
+  UINT64                       PwmSize;
+  UINT64                       LeafPs;
+  UINT64                       ParentPs;
+  AML_ROOT_NODE_HANDLE         RootNode;
+  AML_OBJECT_NODE_HANDLE       ScopeNode;
+  AML_OBJECT_NODE_HANDLE       DeviceNode;
+  AML_OBJECT_NODE_HANDLE       CrsNode;
+  AML_OBJECT_NODE_HANDLE       DsdNode;
+  AML_OBJECT_NODE_HANDLE       DsdPackageNode;
+  EFI_ACPI_DESCRIPTION_HEADER  *Table;
+  UINTN                        TableHandle;
+  EFI_STATUS                   Status;
+  EFI_STATUS                   DeleteStatus;
+
+  PwmNode = dt_get ("/arm-io/fpwm1");
+  LedNode = dt_get ("/arm-io/fpwm1/kbd-backlight");
+  if ((PwmNode == NULL) || (LedNode == NULL)) {
+    DEBUG ((DEBUG_INFO, "%a: no /arm-io/fpwm1/kbd-backlight in the ADT; KBL0 not published\n", Tag));
+    return EFI_NOT_FOUND;
+  }
+  if ((dt_node_reg (PwmNode, 0, &PwmBase, &PwmSize) != 0) || (PwmBase == 0) || (PwmSize < 0x20)) {
+    DEBUG ((DEBUG_ERROR, "%a: /arm-io/fpwm1 reg[0] unreadable; KBL0 not published\n", Tag));
+    return EFI_NOT_FOUND;
+  }
+  if (EFI_ERROR (AppleAnsPmgrResolveDomain (Tag, "FPWM1", &LeafPs)) ||
+      EFI_ERROR (AppleAnsPmgrResolveDomain (Tag, "SIO", &ParentPs)) || (LeafPs == 0) || (ParentPs == 0) ||
+      (LeafPs == ParentPs)) {
+    DEBUG ((DEBUG_ERROR, "%a: PMGR FPWM1/SIO not resolved uniquely; KBL0 not published\n", Tag));
+    return EFI_NOT_FOUND;
+  }
+
+  RootNode       = NULL;
+  ScopeNode      = NULL;
+  DeviceNode     = NULL;
+  CrsNode        = NULL;
+  DsdNode        = NULL;
+  DsdPackageNode = NULL;
+  Table          = NULL;
+  TableHandle    = 0;
+
+  Status = AmlCodeGenDefinitionBlock ("SSDT", "Apple", "J715KBL", 1, &RootNode);
+  if (EFI_ERROR (Status)) {
+    goto Exit;
+  }
+  Status = AmlCodeGenScope ("\\_SB_", RootNode, &ScopeNode);
+  if (EFI_ERROR (Status)) {
+    goto Exit;
+  }
+  Status = AmlCodeGenDevice ("KBL0", ScopeNode, &DeviceNode);
+  if (EFI_ERROR (Status)) {
+    goto Exit;
+  }
+  Status = AmlCodeGenNameString ("_HID", "NTAS0051", DeviceNode, NULL);
+  if (EFI_ERROR (Status)) {
+    goto Exit;
+  }
+  Status = AmlCodeGenNameInteger ("_UID", 0, DeviceNode, NULL);
+  if (EFI_ERROR (Status)) {
+    goto Exit;
+  }
+  Status = AmlCodeGenNameInteger ("_CCA", 1, DeviceNode, NULL);
+  if (EFI_ERROR (Status)) {
+    goto Exit;
+  }
+  Status = AmlCodeGenNameInteger ("_STA", 0x0F, DeviceNode, NULL);
+  if (EFI_ERROR (Status)) {
+    goto Exit;
+  }
+  Status = AmlCodeGenNameResourceTemplate ("_CRS", DeviceNode, &CrsNode);
+  if (EFI_ERROR (Status)) {
+    goto Exit;
+  }
+  // AppleKbdBacklight's order: the FPWM block, the leaf power state, its parent's.
+  Status = AppleAnsAddMemoryResource (CrsNode, PwmBase, 0x4000);
+  if (EFI_ERROR (Status)) {
+    goto Exit;
+  }
+  Status = AppleAnsAddMemoryResource (CrsNode, LeafPs, sizeof (UINT32));
+  if (EFI_ERROR (Status)) {
+    goto Exit;
+  }
+  Status = AppleAnsAddMemoryResource (CrsNode, ParentPs, sizeof (UINT32));
+  if (EFI_ERROR (Status)) {
+    goto Exit;
+  }
+  Status = AmlCodeGenNamePackage ("_DSD", DeviceNode, &DsdNode);
+  if (EFI_ERROR (Status)) {
+    goto Exit;
+  }
+  Status = AmlAddDeviceDataDescriptorPackage (&gAppleAnsDsdPropertiesGuid, DsdNode, &DsdPackageNode);
+  if (EFI_ERROR (Status)) {
+    goto Exit;
+  }
+  Status = AmlAddNameIntegerPackage ("ntasp,kbl-pwm-clock-hz", 24000000, DsdPackageNode);
+  if (!EFI_ERROR (Status)) {
+    Status = AmlAddNameIntegerPackage ("ntasp,kbl-pwm-period-ns", 40000, DsdPackageNode);
+  }
+  if (!EFI_ERROR (Status)) {
+    Status = AmlAddNameIntegerPackage ("ntasp,kbl-max-brightness", 255, DsdPackageNode);
+  }
+  if (EFI_ERROR (Status)) {
+    goto Exit;
+  }
+
+  Status = AmlSerializeDefinitionBlock (RootNode, &Table);
+  if (EFI_ERROR (Status)) {
+    goto Exit;
+  }
+  Status = AcpiTable->InstallAcpiTable (AcpiTable, Table, Table->Length, &TableHandle);
+  if (!EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_INFO, "%a: KBL0 (NTAS0051) published: fpwm 0x%lx, PS FPWM1 0x%lx, PS SIO 0x%lx\n", Tag, PwmBase,
+            LeafPs, ParentPs));
+  }
+
+Exit:
+  if (Table != NULL) {
+    FreePool (Table);
+  }
+  if (RootNode != NULL) {
+    DeleteStatus = AmlDeleteTree (RootNode);
+    if (!EFI_ERROR (Status) && EFI_ERROR (DeleteStatus)) {
+      Status = DeleteStatus;
+    }
+  }
+  return Status;
+}
+#endif // NTASI_ENABLE_KBL_PUBLICATION
+
 /**
   Entrypoint of Acpi Platform driver.
 
@@ -5376,6 +5529,16 @@ AcpiPlatformEntryPoint (
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_ERROR, "AppleBattery ACPI: SSDT installation failed: %r\n", Status));
   }
+
+#if NTASI_ENABLE_KBL_PUBLICATION
+  //
+  // Publish KBL0 (NTAS0051) for AppleKbdBacklight. Non-fatal, like BAT0: a missing backlight never stops a boot.
+  //
+  Status = NtasiInstallKeyboardBacklightTable (AcpiTable);
+  if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) {
+    DEBUG ((DEBUG_ERROR, "AppleKbdBacklight ACPI: SSDT installation failed: %r\n", Status));
+  }
+#endif
 
   //
   // Dump every non-conventional memory region, in EVERY build.
