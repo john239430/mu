@@ -42,6 +42,9 @@ FEATURES = {
     # aura's synthetic PCI NVMe controller in front of the internal SSD (J715, src/aura hv_vnvme.c):
     # MCFG for its ECAM and a PNP0A08 host bridge, so Windows boots from the SSD through stornvme.
     "vnvme":              ("BLD_*_NTASI_ENABLE_VNVME", "flag"),
+    # The loader ramdisk as a boot-services copy, so RamDiskDxe publishes no NFIT/ACPI0012 to an installed
+    # Windows (BootRamdiskHelperDxe). Off for WinPE deploys, which read their boot media after hand-over.
+    "loader-ramdisk-private": ("BLD_*_NTASI_LOADER_RAMDISK_PRIVATE", "flag"),
 }
 
 # Shorthand that expands to several features. "media" was the only one the

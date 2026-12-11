@@ -11,6 +11,7 @@
 #include <Protocol/SimpleFileSystem.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/HobLib.h>
+#include <Library/MemoryAllocationLib.h>
 #include <Library/UefiBootManagerLib.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
 
@@ -28,6 +29,18 @@
 //
 #ifndef NTASI_DEPLOY_EVIDENCE_ECHO
 #define NTASI_DEPLOY_EVIDENCE_ECHO  0
+#endif
+//
+// NTASI_LOADER_RAMDISK_PRIVATE registers a boot-services copy of the appended
+// ramdisk instead of the image in place. RamDiskDxe publishes a ramdisk in
+// reserved memory to the OS as an NVDIMM (an NFIT and an ACPI0012 root device);
+// an installed Windows that only boots its loader from the ramdisk cannot start
+// that device (Device Manager: ACPI0012, code 10), and the copy's memory goes
+// back to the OS at ExitBootServices. OFF by default: a WinPE deploy reads its
+// boot media after the firmware hands over.
+//
+#ifndef NTASI_LOADER_RAMDISK_PRIVATE
+#define NTASI_LOADER_RAMDISK_PRIVATE  0
 #endif
 
 #if NTASI_DEPLOY_EVIDENCE_ECHO
@@ -356,6 +369,24 @@ RegisterAppendedRamdisk (
     (UINT64)(UINTN)Image,
     ImageSize
     ));
+#if NTASI_LOADER_RAMDISK_PRIVATE
+  {
+    VOID  *Copy;
+
+    Copy = AllocatePages (EFI_SIZE_TO_PAGES ((UINTN)ImageSize));
+    if (Copy != NULL) {
+      CopyMem (Copy, Image, (UINTN)ImageSize);
+      Image = Copy;
+      DEBUG ((
+        DEBUG_INFO,
+        "BootRamdiskHelperDxe: registering a boot-services copy at 0x%lx (not published to the OS)\n",
+        (UINT64)(UINTN)Copy
+        ));
+    } else {
+      DEBUG ((DEBUG_WARN, "BootRamdiskHelperDxe: no memory for a private copy; registering in place\n"));
+    }
+  }
+#endif
   return RegisterRamdisk ((UINTN)Image, ImageSize, TRUE);
 }
 

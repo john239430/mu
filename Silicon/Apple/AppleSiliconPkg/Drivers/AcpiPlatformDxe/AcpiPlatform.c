@@ -474,6 +474,11 @@ Exit:
 #endif // NTASI_ENABLE_DISPLAY_ACPI_PUBLICATION
 
 
+// 1 when the platform's DSDT carries aura's control-method battery (\_SB.BAT0, PNP0C0A); then no NTAS0053 BAT0.
+#ifndef NTASI_ENABLE_AURA_BATTERY
+#define NTASI_ENABLE_AURA_BATTERY  0
+#endif
+
 #if NTASI_GPU_RESOURCE_PROFILE
 #include "NtasiGpuReservationGuard.h"
 
@@ -5525,9 +5530,16 @@ AcpiPlatformEntryPoint (
   // and read-only, so it cannot take a resource from a devnode that boots or
   // touch power hardware; see the block comment on NtasiInstallBatteryTable.
   //
-  Status = NtasiInstallBatteryTable (AcpiTable);
-  if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "AppleBattery ACPI: SSDT installation failed: %r\n", Status));
+  // With aura's control-method battery the DSDT already has \_SB.BAT0 (PNP0C0A, ADP1, GED0, run by Windows'
+  // inbox driver): a second \_SB.BAT0 here would be a duplicate name in the namespace.
+  //
+  if (NTASI_ENABLE_AURA_BATTERY) {
+    DEBUG ((DEBUG_INFO, "AppleBattery ACPI: BAT0 is the DSDT's control-method battery; NTAS0053 not published\n"));
+  } else {
+    Status = NtasiInstallBatteryTable (AcpiTable);
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "AppleBattery ACPI: SSDT installation failed: %r\n", Status));
+    }
   }
 
 #if NTASI_ENABLE_KBL_PUBLICATION
